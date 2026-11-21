@@ -49,12 +49,12 @@ p "ls -la $KIOSK_DIR/bin/"
 p '"$FBINK_BIN" -h 2>&1 | head -4'
 p '"$FBINK_BIN" --version 2>&1 | head -2'
 
-# THE screen tests: text print, then the exact operation the native
-# loop performs. If "NATIVE DIAG OK" shows but the dashboard does not,
-# the log below holds the fbink -i error (this is what round 1 lacked).
+# THE screen tests: stock eips image draw first (the PW1's only working
+# image path), then the exact fbink operation for comparison.
 p '"$FBINK_BIN" "NATIVE DIAG OK"'
+p 'ls -la $(which eips) 2>/dev/null'
+p 'eips -g "$KIOSK_DIR/dash.png"'
 p '"$FBINK_BIN" -i "$KIOSK_DIR/dash.png"'
-p '"$FBINK_BIN" -h 2>&1 | head -n 4'
 
 # wait_tap: run with a 2s cap in the background so a wedged binary
 # cannot hang the diagnostics (seen as a frozen KUAL, round abandoned).

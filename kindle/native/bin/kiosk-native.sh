@@ -39,15 +39,17 @@ log() {
 
 # ---- painting ---------------------------------------------------
 
-# FBInk errors are logged with BOTH return codes and BOTH error texts -
-# the first PW1 rounds lost the primary error to the fallback's
-# "fbink: not found" overwriting the same capture file.
+# PW1 (5.6.1.1): paint via the STOCK eips -g (full-flash draw of a PNG).
+# The only working local fbink vintage is koreader's ancient build:
+# text prints fine but `fbink -i` exits 255 silently on this 2.6.31
+# kernel/glibc 2.12 firmware; newer prebuilts need newer glibc.
+# eips stays the fallback on devices where fbink -i works (EY21).
 paint() {
-  "$FBINK_BIN" -i "$IMG" >/tmp/fbink1.err 2>&1 && return 0
+  eips -g "$IMG" >/tmp/paint1.err 2>&1 && return 0
   RC1=$?
-  fbink -i "$IMG" >/tmp/fbink2.err 2>&1 && return 0
+  "$FBINK_BIN" -i "$IMG" >/tmp/paint2.err 2>&1 && return 0
   RC2=$?
-  log "paint FAILED primary rc=$RC1 err=$(head -n 1 /tmp/fbink1.err 2>/dev/null) | fbink-fallback rc=$RC2 err=$(head -n 1 /tmp/fbink2.err 2>/dev/null)"
+  log "paint FAILED eips rc=$RC1 err=$(head -n 1 /tmp/paint1.err 2>/dev/null) | fbink rc=$RC2 err=$(head -n 1 /tmp/paint2.err 2>/dev/null)"
   return 1
 }
 
