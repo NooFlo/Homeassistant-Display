@@ -49,8 +49,12 @@ p "ls -la $KIOSK_DIR/bin/"
 p '"$FBINK_BIN" -h 2>&1 | head -4'
 p '"$FBINK_BIN" --version 2>&1 | head -2'
 
-# THE screen test: fbink prints text centered on the panel.
+# THE screen tests: text print, then the exact operation the native
+# loop performs. If "NATIVE DIAG OK" shows but the dashboard does not,
+# the log below holds the fbink -i error (this is what round 1 lacked).
 p '"$FBINK_BIN" "NATIVE DIAG OK"'
+p '"$FBINK_BIN" -i "$KIOSK_DIR/dash.png"'
+p '"$FBINK_BIN" -h 2>&1 | head -n 4'
 
 # wait_tap: run with a 2s cap in the background so a wedged binary
 # cannot hang the diagnostics (seen as a frozen KUAL, round abandoned).

@@ -39,18 +39,23 @@ log() {
 
 # ---- painting ---------------------------------------------------
 
-# FBInk errors are logged with the return code - a silent paint failure
-# was invisible on the first PW1 bring-up and cost a debug round.
+# FBInk errors are logged with BOTH return codes and BOTH error texts -
+# the first PW1 rounds lost the primary error to the fallback's
+# "fbink: not found" overwriting the same capture file.
 paint() {
-  "$FBINK_BIN" -i "$IMG" >/tmp/fbink.err 2>&1 || \
-    fbink -i "$IMG" >/tmp/fbink.err 2>&1 || \
-    log "paint FAILED rc=$? err=$(head -1 /tmp/fbink.err 2>/dev/null)"
+  "$FBINK_BIN" -i "$IMG" >/tmp/fbink1.err 2>&1 && return 0
+  RC1=$?
+  fbink -i "$IMG" >/tmp/fbink2.err 2>&1 && return 0
+  RC2=$?
+  log "paint FAILED primary rc=$RC1 err=$(head -n 1 /tmp/fbink1.err 2>/dev/null) | fbink-fallback rc=$RC2 err=$(head -n 1 /tmp/fbink2.err 2>/dev/null)"
+  return 1
 }
 
 # Content-conditional refresh: fetch new assets, repaint only when the
 # image actually changed (the renderer's ETag discipline made simple).
 fetch_and_paint() {
-  wget -q -O "$IMG_NEW" "$BASE/generated/dashboard.png" && mv "$IMG_NEW" "$IMG"
+  wget -q -O "$IMG_NEW" "$BASE/generated/dashboard.png" && mv "$IMG_NEW" "$IMG" \
+    || log "fetch IMG FAILED rc=$? (wget gone? server down?)"
   wget -q -O "$MAP_NEW" "$BASE/generated/dashboard.map" 2>/dev/null && mv "$MAP_NEW" "$MAP"
   NEW_MD5=$(md5sum "$IMG" 2>/dev/null | cut -d' ' -f1)
   if [ "$NEW_MD5" != "$LAST_PAINT_MD5" ]; then
@@ -124,15 +129,18 @@ deep_sleep() {
 
 # ---- main loop ---------------------------------------------------
 
-# Startup probes (one debug round each: first bring-up on the PW1 showed
-# a fetch - battery - loop that never visibly painted, silently).
-FBINKV=$("$FBINK_BIN" -h 2>&1 | head -1)
+# Startup probes (one debug round each; NOTE: 5.6.x busybox ash has no
+# `command` builtin, so probe with `which` - a `command -v` round lied
+# about wget/nc/md5sum being missing while all fetches succeeded).
+FBINKV=$("$FBINK_BIN" -h 2>&1 | head -n 1)
 log "started: fbink=$FBINK_BIN -> $FBINKV"
+log "fbink banner: $("$FBINK_BIN" -h 2>&1 | head -n 3 | tail -n 1)"
 [ -x "$KIOSK_DIR/bin/wait_tap" ] || log "wait_tap MISSING at $KIOSK_DIR/bin/wait_tap"
-command -v md5sum >/dev/null || log "md5sum MISSING (repaint guard will never paint)"
-command -v nc >/dev/null || log "nc MISSING (wake/service calls will fail)"
-command -v wget >/dev/null || log "wget MISSING (fetching will fail)"
+[ -n "$(which md5sum)" ] || log "md5sum MISSING (repaint guard will never paint)"
+[ -n "$(which nc)" ] || log "nc MISSING (wake/service calls will fail)"
+[ -n "$(which wget)" ] || log "wget MISSING (fetching will fail)"
 log "touch=$TOUCH rtc=$RTC server=$SERVER_IP:$SERVER_PORT"
+log "fb: $(cat /proc/fb 2>/dev/null)"
 
 push_battery
 fetch_and_paint
