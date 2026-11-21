@@ -14,7 +14,11 @@ say() { echo "$(date '+%Y-%m-%d %H:%M:%S') native-diag: $*" >> "$L"; }
 p() {
   say "-- $*"
   eval "$*" >/tmp/nd.out 2>&1
-  say "   rc=$? out: $(head -c 300 /tmp/nd.out | tr '\n' ' ')"
+  RC=$?
+  echo "$(date '+%Y-%m-%d %H:%M:%S') native-diag:    rc=$RC" >> "$L"
+  # NOTE: plain head -n only - the 5.6.x busybox head predates `head -c`
+  # (this exact trap silently blanked the first round's output).
+  head -n 8 /tmp/nd.out | sed "s/^/$(date '+%Y-%m-%d %H:%M:%S') native-diag:    /" >> "$L"
 }
 
 . "$KIOSK_DIR/kiosk.env"
@@ -59,7 +63,7 @@ if kill -0 $TPID 2>/dev/null; then
   kill -9 $TPID 2>/dev/null
   killall wait_tap 2>/dev/null
 else
-  say "wait_tap: $(cat /tmp/tap.rc 2>/dev/null) out: $(cat /tmp/tap.out 2>/dev/null | head -c 100)"
+  say "wait_tap: $(cat /tmp/tap.rc 2>/dev/null) out: $(cat /tmp/tap.out 2>/dev/null | head -n 2)"
 fi
 
 # Server side, from the device's point of view
