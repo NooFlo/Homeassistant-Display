@@ -107,9 +107,24 @@ find_region() { # $1=x $2=y -> sets REGION_* or returns 1
      { print $5; print $6; print $7; print $8; exit }' "$MAP"
 }
 
-handle_tap() { # $1=x $2=y
+# Raw evdev taps must be rotated into the framebuffer's coordinate
+# system (the PW1 panel runs at fb rotation 270; see kiosk.env TAP_*):
+#   TAP_ROT=0          TX=X            TY=Y
+#   TAP_ROT=90  (CCW)  TX=Y            TY=TAP_RX-1-X
+#   TAP_ROT=180        TX=TAP_RX-1-X   TY=TAP_RY-1-Y
+#   TAP_ROT=270 (CW)   TX=TAP_RY-1-Y   TY=X
+tap_map() { # $1=raw X $2=raw Y -> echo "TX TY"
+  case "$TAP_ROT" in
+    90)  echo "$2 $((TAP_RX - 1 - $1))" ;;
+    180) echo "$((TAP_RX - 1 - $1)) $((TAP_RY - 1 - $2))" ;;
+    270) echo "$((TAP_RY - 1 - $2)) $1" ;;
+    *)   echo "$1 $2" ;;
+  esac
+}
+
+handle_tap() { # $1=x $2=y (fb coordinates)
   R=$(find_region "$1" "$2")
-  [ -z "$R" ] && return 0
+  [ -z "$R" ] && { log "tap ($1,$2) -> no region"; return 0; }
   DOMAIN=$(echo "$R" | sed -n 1p)
   SERVICE=$(echo "$R" | sed -n 2p)
   ENTITY=$(echo "$R" | sed -n 3p)
@@ -159,10 +174,12 @@ fi
 
 while true; do
   if COORDS=$("$KIOSK_DIR/bin/wait_tap" "$TOUCH" "$POLL" 2>/dev/null); then
-    # A tap is activity: act + refresh.
+    # A tap is activity: act + refresh. Log raw + transformed coords:
+    # the PW1 bring-up calibration relies on seeing both.
     X=$(echo "$COORDS" | cut -d' ' -f1)
     Y=$(echo "$COORDS" | cut -d' ' -f2)
-    handle_tap "$X" "$Y"
+    log "raw tap ($X,$Y) rot=$TAP_ROT -> $(tap_map "$X" "$Y")"
+    handle_tap $(tap_map "$X" "$Y")
     sleep 2          # let HA settle, then pick up the fresh render
     fetch_and_paint
     IDLE_COUNT=0

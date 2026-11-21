@@ -74,6 +74,26 @@ fi
 p 'wget -q -O /tmp/nd.png "http://$SERVER_IP:$SERVER_PORT/generated/dashboard.png" && ls -la /tmp/nd.png'
 p 'wget -q -O - "http://$SERVER_IP:$SERVER_PORT/health" 2>&1 | head -2'
 
+# Touch calibration: prompt on screen, then capture two reference taps
+# (top-left, top-right corners). Raw evdev + the effective kiosk.env
+# transform both land in the log - enough to pin the mapping exactly.
+capture_tap() { # $1=label - prompt text should fit one line
+  "$FBINK_BIN" "$1" >/dev/null 2>&1
+  ( "$KIOSK_DIR/bin/wait_tap" "$TOUCH" 12 >/tmp/tapc.out 2>&1; \
+    echo "rc=$?" >/tmp/tapc.rc ) &
+  TP=$!
+  sleep 14
+  if kill -0 $TP 2>/dev/null; then
+    say "tap capture [$1]: WEDGED (still running after 14s)"
+    kill -9 $TP 2>/dev/null; killall wait_tap 2>/dev/null
+  else
+    say "tap capture [$1]: $(cat /tmp/tapc.rc 2>/dev/null) raw: $(cat /tmp/tapc.out 2>/dev/null | head -n 1)"
+  fi
+}
+capture_tap "TAP TOP-LEFT CORNER"
+capture_tap "TAP TOP-RIGHT CORNER"
+"$FBINK_BIN" "TAP: done, reconnect USB." >/dev/null 2>&1
+
 # Last native-loop syslog lines, if any survive the reboot
 p "grep kiosk-native /var/log/messages 2>/dev/null | tail -20"
 
