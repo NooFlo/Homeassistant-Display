@@ -1,19 +1,16 @@
 #!/bin/sh
-# KUAL: Start Native Kiosk.
+# KUAL: Start Native Kiosk (launcher).
 #
-# PW1 5.6.x specifics (all learned the hard way, see kiosk.log rounds):
-#   - SIGSTOPping cvm makes the lab126_gui_monitor watchdog core-dump
-#     and respawn it within ~2 min ("software can't be started"):
-#     STOP the monitor, then stop the GUI job cleanly.
-#   - A stopped cvm releases the framebuffer AND its grab of the touch
-#     input: eips owns the screen, wait_tap owns the taps.
+# PW1 lesson (kiosk.log 13:54): stopping lab126_gui from a KUAL action
+# kills the action itself - KUAL kindlets are children of the GUI we
+# are stopping - leaving a dead launcher and a black screen.
 #
-# powerd, wifid, lipcd and friends stay running - they provide battery,
-# WiFi, suspend and lipc plumbing the loop needs.
+# So this launcher only kills leftovers and spawns the engine DETACHED
+# (nohup + background, reparented to init). The engine itself stops the
+# GUI, waits for cvm to be gone, then owns screen and touch; it restores
+# the GUI on exit (trap).
 
 . /mnt/us/kiosk/kiosk.env
-
-rm -f /mnt/us/DISABLE_KIOSK
 
 LOG=/mnt/us/kiosk/kiosk.log
 logmesg() {
@@ -21,39 +18,19 @@ logmesg() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') kindle-native: $*" >> "$LOG"
 }
 
-# Kill a leftover loop from a previous run (pidfile - killall cannot
-# match it, the process shows up as "sh").
+# Kill a leftover loop first - but gently: the engine's own traps do
+# the GUI restoration, so a TERM is all that's needed.
 PIDFILE=/mnt/us/kiosk/kiosk-native.pid
 if [ -f "$PIDFILE" ]; then
   OLD=$(cat "$PIDFILE" 2>/dev/null)
   kill "$OLD" 2>/dev/null && logmesg "killed leftover loop pid $OLD"
-  killall wait_tap 2>/dev/null
+  sleep 2
+  kill -9 "$OLD" 2>/dev/null
 fi
 
-# Keep the framework's own idle/screenblanking out of the way.
-lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
+rm -f /mnt/us/DISABLE_KIOSK
 
-# 1. Disarm the GUI watchdog.
-logmesg "stopping lab126_gui_monitor"
-initctl stop lab126_gui_monitor >>"$LOG" 2>&1
-logmesg "monitor: $(initctl status lab126_gui_monitor 2>&1 | head -n 1)"
-
-# 2. Stop the GUI job cleanly (no core dump, no grab left behind).
-logmesg "stopping lab126_gui"
-initctl stop lab126_gui >>"$LOG" 2>&1
-sleep 2
-if pidof cvm >/dev/null 2>&1; then
-  logmesg "cvm still alive after stop - SIGSTOP fallback"
-  CVM=$(pidof cvm | tr ' ' '\n' | head -1)
-  kill -STOP "$CVM" 2>/dev/null
-fi
-
-logmesg "starting native loop"
-sh /mnt/us/kiosk/bin/kiosk-native.sh
-RC=$?
-
-logmesg "native loop exited (rc=$RC), restoring framework"
-initctl start lab126_gui >>"$LOG" 2>&1
-initctl start lab126_gui_monitor >>"$LOG" 2>&1
-lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
-exit $RC
+nohup sh /mnt/us/kiosk/bin/kiosk-native.sh >/dev/null 2>&1 &
+logmesg "native engine launched detached (pid $!)"
+echo "Native kiosk launching..."
+exit 0

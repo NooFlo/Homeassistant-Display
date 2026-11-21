@@ -144,7 +144,40 @@ deep_sleep() {
   log "woke from deep sleep"
 }
 
+# ---- debugger access ---------------------------------------------
+
+cleanup() {
+  rm -f "$KIOSK_DIR/kiosk-native.pid"
+  log "exiting, restoring framework"
+  if [ "$GUI_STOPPED" = "1" ]; then
+    initctl start lab126_gui >>"$KIOSK_DIR/initctl.log" 2>&1
+    initctl start lab126_gui_monitor >>"$KIOSK_DIR/initctl.log" 2>&1
+  fi
+  [ -n "$GUI_FROZEN_PID" ] && kill -CONT "$GUI_FROZEN_PID" 2>/dev/null
+  lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
+  exit 0
+}
+
 # ---- main loop ---------------------------------------------------
+
+# Take the screen: disarm the watchdog, stop the GUI, wait for it to
+# be GONE (a frozen cvm keeps its input grab and gets core-dumped).
+initctl stop lab126_gui_monitor >>"$KIOSK_DIR/initctl.log" 2>&1
+( initctl stop lab126_gui >>"$KIOSK_DIR/initctl.log" 2>&1 ) &
+N=0
+while pidof cvm >/dev/null 2>&1; do
+  sleep 1
+  N=$((N + 1))
+  [ $N -ge 25 ] && break
+done
+GUI_STOPPED=1
+GUI_FROZEN_PID=""
+if pidof cvm >/dev/null 2>&1; then
+  log "cvm survived stop - SIGSTOP fallback (unreliable on 5.6.x)"
+  GUI_STOPPED=0
+  GUI_FROZEN_PID=$(pidof cvm | tr ' ' '\n' | head -1)
+  kill -STOP "$GUI_FROZEN_PID" 2>/dev/null
+fi
 
 # Startup probes (one debug round each; NOTE: 5.6.x busybox ash has no
 # `command` builtin, so probe with `which` - a `command -v` round lied
@@ -162,7 +195,7 @@ log "fb: $(cat /proc/fb 2>/dev/null)"
 # Pidfile so KUAL entries can kill a leftover loop reliably
 # (the process name shows up as "sh"; killall cannot match it).
 echo $$ > "$KIOSK_DIR/kiosk-native.pid"
-trap 'rm -f "$KIOSK_DIR/kiosk-native.pid"; log "exiting"; exit 0' TERM INT
+trap cleanup TERM INT EXIT
 
 push_battery
 fetch_and_paint
