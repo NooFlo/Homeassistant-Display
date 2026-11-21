@@ -19,8 +19,17 @@
       "internal": "status"
     },
     {
-      "name": "Toggle Sleep Engine",
+      "name": "Native Diagnostics (screen test + kiosk.log)",
       "priority": 2,
+      "action": "/mnt/us/extensions/KindleNative/bin/native_diag.sh",
+      "params": "",
+      "if": "",
+      "status": true,
+      "internal": "status"
+    },
+    {
+      "name": "Toggle Sleep Engine",
+      "priority": 3,
       "action": "/mnt/us/extensions/KindleKiosk/bin/toggle_sleep.sh",
       "params": "",
       "if": "",

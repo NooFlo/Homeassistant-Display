@@ -30,11 +30,22 @@ MAP_NEW="$KIOSK_DIR/dash.map.new"
 BASE="http://$SERVER_IP:$SERVER_PORT"
 LAST_PAINT_MD5=""
 
-log() { logger -t kiosk-native "$1"; }
+# On-screen logging goes nowhere fast on an e-ink kiosk; write both
+# syslog (kindle-native tag) and the USB-readable kiosk.log.
+log() {
+  logger -t kiosk-native "$1" 2>/dev/null
+  echo "$(date '+%Y-%m-%d %H:%M:%S') kiosk-native: $1" >> "$KIOSK_DIR/kiosk.log"
+}
 
 # ---- painting ---------------------------------------------------
 
-paint() { "$FBINK_BIN" -i "$IMG" >/dev/null 2>&1 || fbink -i "$IMG" >/dev/null 2>&1; }
+# FBInk errors are logged with the return code - a silent paint failure
+# was invisible on the first PW1 bring-up and cost a debug round.
+paint() {
+  "$FBINK_BIN" -i "$IMG" >/tmp/fbink.err 2>&1 || \
+    fbink -i "$IMG" >/tmp/fbink.err 2>&1 || \
+    log "paint FAILED rc=$? err=$(head -1 /tmp/fbink.err 2>/dev/null)"
+}
 
 # Content-conditional refresh: fetch new assets, repaint only when the
 # image actually changed (the renderer's ETag discipline made simple).
@@ -113,7 +124,16 @@ deep_sleep() {
 
 # ---- main loop ---------------------------------------------------
 
-log "kiosk-native started"
+# Startup probes (one debug round each: first bring-up on the PW1 showed
+# a fetch - battery - loop that never visibly painted, silently).
+FBINKV=$("$FBINK_BIN" -h 2>&1 | head -1)
+log "started: fbink=$FBINK_BIN -> $FBINKV"
+[ -x "$KIOSK_DIR/bin/wait_tap" ] || log "wait_tap MISSING at $KIOSK_DIR/bin/wait_tap"
+command -v md5sum >/dev/null || log "md5sum MISSING (repaint guard will never paint)"
+command -v nc >/dev/null || log "nc MISSING (wake/service calls will fail)"
+command -v wget >/dev/null || log "wget MISSING (fetching will fail)"
+log "touch=$TOUCH rtc=$RTC server=$SERVER_IP:$SERVER_PORT"
+
 push_battery
 fetch_and_paint
 
