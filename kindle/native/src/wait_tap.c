@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <time.h>
 #include <sys/time.h>
 
 /* From linux/input.h (avoid glibc-kernel header skew on cross builds,

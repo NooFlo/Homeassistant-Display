@@ -9,9 +9,15 @@
 # Alternatively use any arm-linux-musleabihf toolchain
 # (crosstool-ng, musl-cross-make) by setting CC.
 
-CC     ?= zig cc -target arm-linux-musleabihf
+# NOTE: plain `=` (not `?=`): make has a built-in CC default, so `?=`
+# would never take effect and the build would try the host compiler.
+#
+# Alternatively use any arm-linux-musleabihf toolchain
+# (crosstool-ng, musl-cross-make): make CC=arm-linux-musleabihf-cc
+
+CC     = zig cc -target arm-linux-musleabihf
 CFLAGS ?= -O2 -static -Wall -Wextra
-OUT    ?= ../bin
+OUT    ?= bin
 
 all: $(OUT)/wait_tap
 

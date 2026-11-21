@@ -1,3 +1,6 @@
 .env
 __pycache__/
 *.pyc
+kindle/native/bin/wait_tap
+dist/
+.DS_Store
