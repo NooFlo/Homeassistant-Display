@@ -40,6 +40,11 @@ p "cat /proc/fb"
 p "ls /dev/fb* /dev/input/"
 p "ls /sys/class/rtc/"
 
+# Framework/wakeup watchdog state and input stack (grab visibility)
+p "initctl status lab126_gui"
+p "initctl status lab126_gui_monitor"
+p "cat /proc/bus/input/devices 2>/dev/null | head -n 14"
+
 # Tools the loop depends on
 p "which wget nc md5sum awk logger gasgauge-info"
 p "ls -la /lib/ld-linux.so.3 /lib/libc.so.6"

@@ -1,16 +1,15 @@
 #!/bin/sh
 # KUAL: Start Native Kiosk.
 #
-# Takes over the screen from the Amazon framework (level-B integration):
-# freezes the framework GUI, runs the native render loop in the
-# foreground, and restores the framework when it exits.
+# PW1 5.6.x specifics (all learned the hard way, see kiosk.log rounds):
+#   - SIGSTOPping cvm makes the lab126_gui_monitor watchdog core-dump
+#     and respawn it within ~2 min ("software can't be started"):
+#     STOP the monitor, then stop the GUI job cleanly.
+#   - A stopped cvm releases the framebuffer AND its grab of the touch
+#     input: eips owns the screen, wait_tap owns the taps.
 #
-# powerd, wifid and appmgrd stay running - they provide battery, WiFi
-# and suspend plumbing the loop needs. Only the Java GUI is replaced.
-#
-# PW1 (5.6.x): the framework GUI may be `cvm`, not `lab126_gui` - both
-# are tried and the match is logged. Touch /mnt/us/DISABLE_FREEZE to
-# skip freezing entirely (bring-up mode: no unresponsive-device lockout).
+# powerd, wifid, lipcd and friends stay running - they provide battery,
+# WiFi, suspend and lipc plumbing the loop needs.
 
 . /mnt/us/kiosk/kiosk.env
 
@@ -22,26 +21,31 @@ logmesg() {
   echo "$(date '+%Y-%m-%d %H:%M:%S') kindle-native: $*" >> "$LOG"
 }
 
-# Kill leftovers from a previous run so two loops never fight.
-killall kiosk-native.sh 2>/dev/null
-killall wait_tap 2>/dev/null
+# Kill a leftover loop from a previous run (pidfile - killall cannot
+# match it, the process shows up as "sh").
+PIDFILE=/mnt/us/kiosk/kiosk-native.pid
+if [ -f "$PIDFILE" ]; then
+  OLD=$(cat "$PIDFILE" 2>/dev/null)
+  kill "$OLD" 2>/dev/null && logmesg "killed leftover loop pid $OLD"
+  killall wait_tap 2>/dev/null
+fi
 
 # Keep the framework's own idle/screenblanking out of the way.
 lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null
 
-FROZEN_PID=""
-if [ -e /mnt/us/DISABLE_FREEZE ]; then
-  logmesg "DISABLE_FREEZE set: framework stays live (bring-up mode)"
-else
-  for NAME in lab126_gui cvm; do
-    PID=$(pidof "$NAME" | tr ' ' '\n' | head -1)
-    if [ -n "$PID" ]; then
-      logmesg "freezing framework process $NAME (pid $PID)"
-      kill -STOP "$PID" && FROZEN_PID="$PID"
-      break
-    fi
-  done
-  [ -n "$FROZEN_PID" ] || logmesg "no framework process matched (lab126_gui/cvm); running un-frozen"
+# 1. Disarm the GUI watchdog.
+logmesg "stopping lab126_gui_monitor"
+initctl stop lab126_gui_monitor >>"$LOG" 2>&1
+logmesg "monitor: $(initctl status lab126_gui_monitor 2>&1 | head -n 1)"
+
+# 2. Stop the GUI job cleanly (no core dump, no grab left behind).
+logmesg "stopping lab126_gui"
+initctl stop lab126_gui >>"$LOG" 2>&1
+sleep 2
+if pidof cvm >/dev/null 2>&1; then
+  logmesg "cvm still alive after stop - SIGSTOP fallback"
+  CVM=$(pidof cvm | tr ' ' '\n' | head -1)
+  kill -STOP "$CVM" 2>/dev/null
 fi
 
 logmesg "starting native loop"
@@ -49,13 +53,7 @@ sh /mnt/us/kiosk/bin/kiosk-native.sh
 RC=$?
 
 logmesg "native loop exited (rc=$RC), restoring framework"
-if [ -n "$FROZEN_PID" ]; then
-  kill -CONT "$FROZEN_PID" 2>/dev/null
-elif pidof lab126_gui >/dev/null; then
-  killall -CONT lab126_gui 2>/dev/null
-else
-  killall -CONT cvm 2>/dev/null || \
-    (initctl start lab126_gui 2>/dev/null; lipc-set-prop -i com.lab126.appmgrd start app://com.lab126.home 2>/dev/null)
-fi
+initctl start lab126_gui >>"$LOG" 2>&1
+initctl start lab126_gui_monitor >>"$LOG" 2>&1
 lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null
 exit $RC

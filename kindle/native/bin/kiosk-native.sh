@@ -159,10 +159,13 @@ log "fbink banner: $("$FBINK_BIN" -h 2>&1 | head -n 3 | tail -n 1)"
 log "touch=$TOUCH rtc=$RTC server=$SERVER_IP:$SERVER_PORT"
 log "fb: $(cat /proc/fb 2>/dev/null)"
 
+# Pidfile so KUAL entries can kill a leftover loop reliably
+# (the process name shows up as "sh"; killall cannot match it).
+echo $$ > "$KIOSK_DIR/kiosk-native.pid"
+trap 'rm -f "$KIOSK_DIR/kiosk-native.pid"; log "exiting"; exit 0' TERM INT
+
 push_battery
 fetch_and_paint
-
-trap 'log "exiting"; exit 0' TERM INT
 
 IDLE_COUNT=0
 LIGHT_COUNT=0
