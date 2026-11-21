@@ -41,6 +41,19 @@ cp "$REPO_ROOT/kindle/native/kual/KindleNative/bin/start_native.sh" \
    "$REPO_ROOT/kindle/native/kual/KindleNative/bin/stop_native.sh" \
    "$STAGE/extensions/KindleNative/bin/"
 
+# FBInk: reuse the binary already bundled with the on-device koreader
+# (works on the PW1's 2.6-era kernel; the libkh build targets newer
+# firmware). kiosk.env pins FBINK_BIN=/mnt/us/kiosk/bin/fbink.
+if [ -n "$VOL" ] && [ -f "$VOL/koreader/fbink" ]; then
+  cp "$VOL/koreader/fbink" "$STAGE/kiosk/bin/"
+else
+  echo "    NOTE: no koreader/fbink on the volume; native paint needs FBInk."
+fi
+
+# macOS writes AppleDouble ._ files onto FAT volumes; KUAL's scanner
+# chokes on clutter, so drop them from what we staged/copied.
+find "$STAGE" -name "._*" -delete
+
 find "$STAGE" -type f | sort
 
 if [ -n "$VOL" ]; then
@@ -49,6 +62,8 @@ if [ -n "$VOL" ]; then
   mkdir -p "$VOL/kiosk" "$VOL/extensions"
   cp -R "$STAGE/kiosk/."            "$VOL/kiosk/"
   cp -R "$STAGE/extensions/."       "$VOL/extensions/"
+  find "$VOL/kiosk" "$VOL/extensions" -name "._*" -delete 2>/dev/null || true
+  sync
   echo "==> Done. Eject, replug the Kindle's USB, then on the device:"
   echo "    KUAL -> KindleNative -> Start Native Kiosk"
 fi
